@@ -3,10 +3,9 @@
   "name": "YouTube Liked Highlighter",
   "version": "1.0.0",
   "description": "Highlights videos you've liked on YouTube channel pages",
-  "permissions": ["identity", "storage"],
+  "permissions": ["storage", "activeTab"],
   "host_permissions": [
-    "https://www.youtube.com/*",
-    "https://www.googleapis.com/*"
+    "https://www.youtube.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -26,9 +25,5 @@
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     }
-  },
-  "oauth2": {
-    "client_id": "YOUR_CLIENT_ID_HERE.apps.googleusercontent.com",
-    "scopes": ["https://www.googleapis.com/auth/youtube.readonly"]
   }
 }

@@ -9,16 +9,33 @@ function injectStyles() {
   const style = document.createElement("style");
   style.id = "yth-styles";
   style.textContent = `
+    :root {
+      --tm-green: #00c896;
+      --tm-green-glow: rgba(0, 200, 150, 0.35);
+      --tm-green-bg: rgba(0, 200, 150, 0.08);
+    }
     .${HIGHLIGHT_CLASS} {
-      outline: 3px solid #ff0000 !important;
-      border-radius: 8px;
+      border-radius: 16px;
+      box-shadow: 0px 0px 3px 2px var(--tm-green), 0 0 10px 3px var(--tm-green-glow);
+      transition: box-shadow .25s ease, transform .25s ease;
       position: relative;
+    }
+    .${HIGHLIGHT_CLASS}:hover {
+      transform: scale(1.01);
+    }
+    .${HIGHLIGHT_CLASS} #details {
+      background: var(--tm-green-bg);
+      border-radius: 0 0 14px 14px;
+      padding-left: 10px;
+      padding-bottom: 10px;
+      padding-top: 4px;
+      transition: background .25s ease;
     }
     .${BADGE_CLASS} {
       position: absolute;
       top: 6px;
       left: 6px;
-      background: #ff0000;
+      background: var(--tm-green);
       color: #fff;
       font-size: 11px;
       font-weight: 700;
@@ -27,6 +44,12 @@ function injectStyles() {
       z-index: 10;
       pointer-events: none;
       font-family: sans-serif;
+    }
+    ytd-thumbnail-overlay-resume-playback-renderer #progress,
+    #progress.style-scope.ytd-thumbnail-overlay-resume-playback-renderer,
+    ytd-playlist-thumbnail ytd-thumbnail-overlay-resume-playback-renderer #progress {
+      background: var(--tm-green) !important;
+      background-color: var(--tm-green) !important;
     }
   `;
   document.head.appendChild(style);
@@ -39,8 +62,11 @@ function extractVideoId(element) {
   const link = element.querySelector("a#thumbnail, a.ytd-thumbnail");
   if (!link) return null;
   const href = link.href ?? "";
-  const match = href.match(/[?&]v=([^&]+)/);
-  return match ? match[1] : null;
+  return (
+    href.match(/[?&]v=([^&]+)/)?.[1] ??       // normale Videos: ?v=ID
+    href.match(/\/shorts\/([^/?&]+)/)?.[1] ??  // Shorts: /shorts/ID
+    null
+  );
 }
 
 /**
@@ -77,7 +103,15 @@ let likedIdSet = null;
 
 async function loadAndHighlight() {
   if (!likedIdSet) {
-    const response = await chrome.runtime.sendMessage({ type: "GET_LIKED_IDS" });
+    let response;
+    try {
+      response = await chrome.runtime.sendMessage({ type: "GET_LIKED_IDS" });
+    } catch (err) {
+      // Extension wurde neugeladen – Tab muss einmal refresht werden
+      if (err?.message?.includes("Extension context invalidated")) return;
+      console.warn("[YT Liked Highlighter] Verbindungsfehler:", err?.message);
+      return;
+    }
     if (!response?.ok) {
       console.warn("[YT Liked Highlighter] Could not load liked IDs:", response?.error);
       return;
@@ -90,20 +124,41 @@ async function loadAndHighlight() {
   highlightVideos(likedIdSet);
 }
 
-// YouTube is a SPA – watch for DOM changes to catch dynamically loaded videos
-const observer = new MutationObserver(() => {
-  if (likedIdSet) {
+// Popup kann neue IDs pushen ohne Seitenreload
+chrome.runtime.onMessage.addListener((message) => {
+  if (message.type === "REFRESH_HIGHLIGHTS") {
+    likedIdSet = new Set(message.ids);
     highlightVideos(likedIdSet);
   }
+});
+
+/** YouTube setzt Progressbar-Farbe per Inline-Style – JS-Override als Fallback */
+function tintProgressBars() {
+  document.querySelectorAll(
+    "ytd-thumbnail-overlay-resume-playback-renderer #progress, " +
+    "ytd-playlist-thumbnail ytd-thumbnail-overlay-resume-playback-renderer #progress"
+  ).forEach(el => {
+    if (el.style.backgroundColor !== "#00c896") {
+      el.style.backgroundColor = "#00c896";
+    }
+  });
+}
+
+// YouTube is a SPA – watch for DOM changes to catch dynamically loaded videos
+const observer = new MutationObserver(() => {
+  if (likedIdSet) highlightVideos(likedIdSet);
+  tintProgressBars();
 });
 
 observer.observe(document.body, { childList: true, subtree: true });
 
 // Initial load
 loadAndHighlight();
+tintProgressBars();
 
 // Re-run on YouTube navigation (SPA page changes)
 window.addEventListener("yt-navigate-finish", () => {
   likedIdSet = null; // reset so we can pick up URL changes
   loadAndHighlight();
+  tintProgressBars();
 });
